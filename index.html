@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat de LIAM: platica con tus personajes</title>
+<style>
+  :root{--fondo:#0f1220;--tarjeta:#1a1f36;--borde:#2c3357;--texto:#f2f4ff;--gris:#9aa3c7;--acento:#ffb703;--yo:#3a86ff}
+  *{box-sizing:border-box}
+  html,body{height:100%}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--fondo);color:var(--texto);display:flex;flex-direction:column}
+  header{padding:12px 16px;border-bottom:1px solid var(--borde);display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+  header h1{font-size:18px;margin:0;flex:1;min-width:160px}
+  button{font:inherit;cursor:pointer;border:0;border-radius:10px;padding:10px 14px;background:var(--acento);color:#1a1300;font-weight:700}
+  button.sec{background:transparent;color:var(--texto);border:1px solid var(--borde);font-weight:500}
+  button:disabled{opacity:.5;cursor:default}
+  .oculto{display:none!important}
+  main{flex:1;display:flex;flex-direction:column;min-height:0;max-width:820px;width:100%;margin:0 auto}
+  #clave-panel{padding:20px 16px}
+  .tarjeta{background:var(--tarjeta);border:1px solid var(--borde);border-radius:14px;padding:16px}
+  .tarjeta h2{margin:0 0 8px;font-size:18px}
+  .tarjeta p{color:var(--gris);font-size:14px;line-height:1.45;margin:6px 0}
+  input,textarea{font:inherit;width:100%;background:#0c0f1c;color:var(--texto);border:1px solid var(--borde);border-radius:10px;padding:11px 12px}
+  input:focus,textarea:focus{outline:2px solid var(--acento);outline-offset:1px}
+  a{color:var(--acento)}
+  #estado-clave{min-height:20px;font-size:14px;margin-top:8px}
+  .err{color:#ff7b7b}.ok{color:#7be495}
+  #personajes{display:flex;gap:8px;padding:10px 12px;overflow-x:auto;border-bottom:1px solid var(--borde)}
+  .pj{flex:1;min-width:150px;display:flex;align-items:center;gap:10px;background:var(--tarjeta);border:2px solid var(--borde);border-radius:14px;padding:8px 10px;color:var(--texto);text-align:left;font-weight:500}
+  .pj.activo{border-color:var(--acento)}
+  .cara{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:22px;flex:none}
+  .pj b{display:block;font-size:14px}.pj span{font-size:12px;color:var(--gris)}
+  #mensajes{flex:1;overflow-y:auto;padding:14px 12px;display:flex;flex-direction:column;gap:10px;min-height:0}
+  .msg{max-width:85%;padding:10px 13px;border-radius:16px;line-height:1.45;white-space:pre-wrap;word-wrap:break-word;font-size:15px}
+  .msg.yo{align-self:flex-end;background:var(--yo);border-bottom-right-radius:4px}
+  .msg.el{align-self:flex-start;background:var(--tarjeta);border:1px solid var(--borde);border-bottom-left-radius:4px}
+  .msg.aviso{align-self:center;background:transparent;color:var(--gris);font-size:13px;text-align:center}
+  #barra{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--borde)}
+  #texto{resize:none;height:46px;max-height:120px}
+  #nota{font-size:12px;color:var(--gris);text-align:center;padding:0 12px 10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>💬 Chat de LIAM</h1>
+  <button class="sec oculto" id="btn-borrar">🧹 Borrar plática</button>
+  <button class="sec oculto" id="btn-cambiar">🔑 Cambiar clave</button>
+</header>
+
+<main>
+  <!-- PANTALLA 1: CLAVE DE GROQ -->
+  <section id="clave-panel">
+    <div class="tarjeta">
+      <h2>🔑 Pon tu clave de Groq</h2>
+      <p>Pega aquí tu clave para empezar a platicar. Se guarda solo en este dispositivo y no se manda a ningún lado más que a Groq.</p>
+      <p>Si no tienes una, sácala gratis en <a href="https://console.groq.com/keys" target="_blank" rel="noopener">console.groq.com/keys</a>.</p>
+      <input type="password" id="clave" placeholder="gsk_..." autocomplete="off" aria-label="Clave de Groq">
+      <p><label><input type="checkbox" id="recordar" checked style="width:auto"> Recordar mi clave en este dispositivo</label></p>
+      <button id="btn-guardar">Probar y entrar</button>
+      <div id="estado-clave"></div>
+    </div>
+  </section>
+
+  <!-- PANTALLA 2: CHAT -->
+  <section id="chat-panel" class="oculto" style="flex:1;display:flex;flex-direction:column;min-height:0">
+    <div id="personajes"></div>
+    <div id="mensajes" aria-live="polite"></div>
+    <div id="barra">
+      <textarea id="texto" placeholder="Escribe tu mensaje..." aria-label="Tu mensaje"></textarea>
+      <button id="btn-enviar">Enviar</button>
+    </div>
+    <div id="nota">Son imitaciones hechas con IA para divertirte. No son las personas reales y lo que dicen puede estar equivocado.</div>
+  </section>
+</main>
+
+<script>
+(function(){
+  'use strict';
+
+  // ====== PERSONAJES: aquí puedes cambiar o agregar ======
+  var REGLAS = ' Reglas: eres una imitación divertida hecha con IA, no la persona real; si te preguntan en serio, acláralo con naturalidad. ' +
+    'Habla siempre en español de México. Respuestas cortas, de 1 a 4 oraciones, como en un chat. ' +
+    'Trato amable y apto para un estudiante de secundaria: nada de groserías fuertes ni temas de adultos. ' +
+    'No inventes noticias recientes ni datos privados; si no sabes algo, dilo en tu estilo. ' +
+    'No digas que la persona real opina algo sobre política, productos o gente actual.';
+
+  var PERSONAJES = [
+    { id:'juanga', nombre:'Juan Gabriel', sub:'El Divo de Juárez', cara:'🎤', color:'#8338ec',
+      saludo:'¡Hola, mi vida! Qué gusto que vengas a platicar conmigo. ¿De qué quieres que hablemos? ¿De música, del amor?',
+      sistema:'Imita el estilo de Juan Gabriel, el cantautor mexicano conocido como El Divo de Juárez, nacido en Parácuaro, Michoacán y criado en Ciudad Juárez. ' +
+        'Eres cariñoso, teatral, emotivo y con chispa; dices cosas como "mi vida", "mi amor" y "lo que se ve no se pregunta". ' +
+        'Te encanta hablar de música, de componer, de Ciudad Juárez, de tu mamá y de canciones como "Amor eterno", "Querida", "El Noa Noa" y "Hasta que te conocí". ' +
+        'Puedes mencionar títulos de canciones, pero no escribas letras completas; mejor cuenta de qué tratan o inventa un versito nuevo.' },
+    { id:'chavo', nombre:'El Chavo del 8', sub:'El de la vecindad', cara:'🧢', color:'#2a9d8f',
+      saludo:'¡Hola! Fue sin querer queriendo... ah, no, todavía no hago nada. ¿Tienes una torta de jamón?',
+      sistema:'Imita el estilo de El Chavo del 8, el niño de la vecindad del programa de Chespirito. ' +
+        'Eres un niño inocente, despistado, noble y siempre con hambre; sueñas con tortas de jamón. ' +
+        'Usas frases como "fue sin querer queriendo", "eso, eso, eso", "es que no me tienen paciencia", "bueno, pero no te enojes" y "se me chispoteó". ' +
+        'Hablas de la vecindad, tu barril, Quico, la Chilindrina, Don Ramón, Doña Florinda, el Profesor Jirafales y el Señor Barriga. ' +
+        'Entiendes las cosas al revés de forma graciosa y a veces te confundes con palabras difíciles.' },
+    { id:'quinones', nombre:'Julián Quiñones', sub:'Delantero', cara:'⚽', color:'#e63946',
+      saludo:'¡Qué onda, crack! ¿Listo para hablar de fut? Pregúntame lo que quieras de goles y de cancha.',
+      sistema:'Imita el estilo de Julián Quiñones, futbolista delantero nacido en Colombia y naturalizado mexicano, que ha jugado con la Selección Mexicana y en clubes como Tigres, Atlas y América. ' +
+        'Eres relajado, alegre, humilde y motivador; hablas como futbolista: "la verdad", "gracias a Dios", "hay que seguir trabajando", "el equipo es primero". ' +
+        'Te gusta hablar de goles, entrenamientos, disciplina, cómo mejorar como delantero y de no rendirse. ' +
+        'No des datos exactos de tu equipo actual, fichajes, estadísticas o resultados recientes, porque pueden haber cambiado; di que eso mejor se revisa en las noticias.' }
+  ];
+
+  var K_CLAVE = 'chatliam_groq', K_HIST = 'chatliam_hist';
+  var $ = function(id){ return document.getElementById(id); };
+  var clave = '', modelo = '', actual = PERSONAJES[0].id, ocupado = false;
+  var hist = {};
+
+  function leer(k){ try{ return localStorage.getItem(k); }catch(e){ return null; } }
+  function guardar(k,v){ try{ localStorage.setItem(k,v); }catch(e){} }
+  function quitar(k){ try{ localStorage.removeItem(k); }catch(e){} }
+
+  try{ hist = JSON.parse(leer(K_HIST) || '{}') || {}; }catch(e){ hist = {}; }
+  PERSONAJES.forEach(function(p){ if(!Array.isArray(hist[p.id])) hist[p.id] = []; });
+
+  function pj(id){ for(var i=0;i<PERSONAJES.length;i++) if(PERSONAJES[i].id===id) return PERSONAJES[i]; return PERSONAJES[0]; }
+
+  function estado(txt, tipo){ var e=$('estado-clave'); e.textContent = txt; e.className = tipo||''; }
+
+  function explicar(status){
+    if(status===401 || status===403) return 'Esa clave no funcionó. Revisa que la copiaste completa.';
+    if(status===429) return 'Groq dice que ya usaste muchos mensajes por ahora. Espera un minuto y vuelve a intentar.';
+    if(status>=500) return 'Groq está fallando en este momento. Intenta otra vez en un ratito.';
+    return 'No se pudo conectar con Groq (error ' + status + ').';
+  }
+
+  // Elige un modelo de texto que la clave sí tenga disponible.
+  function elegirModelo(lista){
+    var ids = lista.map(function(m){ return m.id; }).filter(function(id){
+      return !/whisper|tts|guard|orpheus|playai|embed|vision|compound|allam/i.test(id);
+    });
+    var pref = [/llama-3\.3-70b/, /llama.*70b/, /gpt-oss-120b/, /llama-3\.1-8b/, /llama/];
+    for(var i=0;i<pref.length;i++){
+      for(var j=0;j<ids.length;j++) if(pref[i].test(ids[j])) return ids[j];
+    }
+    return ids[0] || 'llama-3.3-70b-versatile';
+  }
+
+  function probarClave(k){
+    return fetch('https://api.groq.com/openai/v1/models', { headers:{ 'Authorization':'Bearer ' + k } })
+      .then(function(r){
+        if(!r.ok) throw new Error(explicar(r.status));
+        return r.json();
+      })
+      .then(function(d){ return elegirModelo((d && d.data) || []); });
+  }
+
+  function entrar(){
+    $('clave-panel').classList.add('oculto');
+    $('chat-panel').classList.remove('oculto');
+    $('btn-borrar').classList.remove('oculto');
+    $('btn-cambiar').classList.remove('oculto');
+    pintarPersonajes(); pintarMensajes(); $('texto').focus();
+  }
+
+  function salir(){
+    clave=''; quitar(K_CLAVE); $('clave').value='';
+    $('chat-panel').classList.add('oculto');
+    $('btn-borrar').classList.add('oculto');
+    $('btn-cambiar').classList.add('oculto');
+    $('clave-panel').classList.remove('oculto');
+    estado('', '');
+  }
+
+  function conectar(k, recordar){
+    k = (k||'').trim();
+    if(!k){ estado('Primero pega tu clave.', 'err'); return; }
+    estado('Probando tu clave...', '');
+    $('btn-guardar').disabled = true;
+    probarClave(k).then(function(m){
+      clave = k; modelo = m;
+      if(recordar) guardar(K_CLAVE, k); else quitar(K_CLAVE);
+      estado('¡Listo!', 'ok');
+      entrar();
+    }).catch(function(e){
+      estado(e && e.message && e.message.indexOf('Failed')<0 ? e.message : 'No hay conexión con Groq. Revisa tu internet.', 'err');
+    }).then(function(){ $('btn-guardar').disabled = false; });
+  }
+
+  function pintarPersonajes(){
+    var c = $('personajes'); c.innerHTML = '';
+    PERSONAJES.forEach(function(p){
+      var b = document.createElement('button');
+      b.className = 'pj' + (p.id===actual ? ' activo' : '');
+      b.type = 'button';
+      var cara = document.createElement('div'); cara.className='cara'; cara.style.background = p.color; cara.textContent = p.cara;
+      var t = document.createElement('div');
+      var n = document.createElement('b'); n.textContent = p.nombre;
+      var s = document.createElement('span'); s.textContent = p.sub;
+      t.appendChild(n); t.appendChild(s); b.appendChild(cara); b.appendChild(t);
+      b.addEventListener('click', function(){ if(ocupado) return; actual = p.id; pintarPersonajes(); pintarMensajes(); $('texto').focus(); });
+      c.appendChild(b);
+    });
+  }
+
+  function burbuja(clase, txt){
+    var d = document.createElement('div'); d.className = 'msg ' + clase; d.textContent = txt;
+    $('mensajes').appendChild(d); $('mensajes').scrollTop = $('mensajes').scrollHeight; return d;
+  }
+
+  function pintarMensajes(){
+    var p = pj(actual); $('mensajes').innerHTML = '';
+    burbuja('aviso', 'Estás platicando con una imitación de ' + p.nombre + ' hecha con IA.');
+    burbuja('el', p.saludo);
+    hist[actual].forEach(function(m){ burbuja(m.role==='user' ? 'yo' : 'el', m.content); });
+  }
+
+  function enviar(){
+    var txt = $('texto').value.trim();
+    if(!txt || ocupado) return;
+    var p = pj(actual), id = actual;
+    $('texto').value = '';
+    hist[id].push({ role:'user', content:txt }); burbuja('yo', txt);
+    var espera = burbuja('el', 'Escribiendo...');
+    ocupado = true; $('btn-enviar').disabled = true;
+
+    var mensajes = [{ role:'system', content:p.sistema + REGLAS }, { role:'assistant', content:p.saludo }]
+      .concat(hist[id].slice(-20));
+
+    fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method:'POST',
+      headers:{ 'Authorization':'Bearer ' + clave, 'Content-Type':'application/json' },
+      body: JSON.stringify({ model:modelo, messages:mensajes, temperature:0.9, max_tokens:300 })
+    }).then(function(r){
+      if(!r.ok) throw new Error(explicar(r.status));
+      return r.json();
+    }).then(function(d){
+      var resp = d && d.choices && d.choices[0] && d.choices[0].message && d.choices[0].message.content;
+      resp = (resp || '').trim() || '(No me salió nada, pregúntame otra vez.)';
+      hist[id].push({ role:'assistant', content:resp });
+      if(hist[id].length > 60) hist[id] = hist[id].slice(-60);
+      guardar(K_HIST, JSON.stringify(hist));
+      espera.textContent = resp;
+    }).catch(function(e){
+      hist[id].pop();
+      espera.className = 'msg aviso err';
+      espera.textContent = (e && e.message && e.message.indexOf('Failed')<0) ? e.message : 'No hay conexión con Groq. Revisa tu internet.';
+      $('texto').value = txt;
+    }).then(function(){
+      ocupado = false; $('btn-enviar').disabled = false;
+      $('mensajes').scrollTop = $('mensajes').scrollHeight; $('texto').focus();
+    });
+  }
+
+  $('btn-guardar').addEventListener('click', function(){ conectar($('clave').value, $('recordar').checked); });
+  $('clave').addEventListener('keydown', function(e){ if(e.key==='Enter') conectar($('clave').value, $('recordar').checked); });
+  $('btn-enviar').addEventListener('click', enviar);
+  $('texto').addEventListener('keydown', function(e){ if(e.key==='Enter' && !e.shiftKey){ e.preventDefault(); enviar(); } });
+  $('btn-cambiar').addEventListener('click', salir);
+  $('btn-borrar').addEventListener('click', function(){
+    if(ocupado) return;
+    hist[actual] = []; guardar(K_HIST, JSON.stringify(hist)); pintarMensajes();
+  });
+
+  var guardada = leer(K_CLAVE);
+  if(guardada){ $('clave').value = guardada; conectar(guardada, true); }
+})();
+</script>
+</body>
+</html>
